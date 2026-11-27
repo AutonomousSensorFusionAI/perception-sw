@@ -1,0 +1,26 @@
+<!-- -*- mode: XML -*- -->
+
+<launch>
+  <!-- declare arguments with default values -->
+  <!-- the topic_prefix of the lidar -->
+  <arg name="topic_prefix" default="/seyond_lidar" />
+  <!-- print stamp flag -->
+  <arg name="stamp" default="false" />
+  <!-- print hz flag -->
+  <arg name="hz" default="false" />
+  <!-- test window -->
+  <arg name="window" default="30" />
+  <!-- print packet size per frame -->
+  <arg name="packet_size" default="false" />
+  <!-- print packet loss rate -->
+  <arg name="packet_loss_rate" default="false" />
+
+  <node pkg="seyond" name="test" type="seyond_test" output="screen">
+    <param name="topic_prefix" value="$(arg topic_prefix)"/>
+    <param name="stamp" value="$(arg stamp)"/>
+    <param name="hz" value="$(arg hz)"/>
+    <param name="window" value="$(arg window)"/>
+    <param name="packet_size" value="$(arg packet_size)"/>
+    <param name="packet_loss_rate" value="$(arg packet_loss_rate)"/>
+  </node>
+</launch>
