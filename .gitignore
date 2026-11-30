@@ -4,3 +4,11 @@
 calib_out/
 *.mp4
 *.webp
+
+
+build/
+!src/seyond_lidar_ros/src/seyond_sdk/build/
+
+install/
+
+log/
