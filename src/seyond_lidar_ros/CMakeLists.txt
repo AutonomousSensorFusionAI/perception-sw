@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.5)
 project(seyond)
 
 # Default to C99
@@ -28,10 +28,14 @@ endif()
 
 
 if($ENV{ROS_VERSION} MATCHES "2")
-  add_definitions(-DROS2_MAKE)
+  add_definitions(-DROS2_FOUND)
+
+  if(($ENV{ROS_DISTRO} MATCHES "jazzy"))
+    add_definitions(-DROS_JAZZY)
+  endif()
 
   if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    add_compile_options(-Wno-format-extra-args -Wno-format)
+    add_compile_options(-Wno-format-extra-args -Wno-format -Wno-format-security)
   endif()
 
   # find dependencies
@@ -40,6 +44,8 @@ if($ENV{ROS_VERSION} MATCHES "2")
   find_package(std_msgs REQUIRED)
   find_package(sensor_msgs REQUIRED)
   find_package(PCL REQUIRED)
+  find_package(message_filters REQUIRED)
+  find_package(pcl_msgs REQUIRED)
   find_package(pcl_conversions REQUIRED)
   find_package(builtin_interfaces REQUIRED)
   find_package(rosidl_default_generators REQUIRED)
@@ -51,6 +57,9 @@ if($ENV{ROS_VERSION} MATCHES "2")
     DEPENDENCIES std_msgs
   )
 
+  # add PCL include PATH
+  list(APPEND PCL_INCLUDE_DIRS /opt/ros/$ENV{ROS_DISTRO}/include)
+
   include_directories(./)
 
   # seyond_node
@@ -59,13 +68,7 @@ if($ENV{ROS_VERSION} MATCHES "2")
     src/driver/driver_lidar.cc
   )
 
-  if(COMMAND rosidl_get_typesupport_target)
-    rosidl_get_typesupport_target(seyond_node_typesupport ${PROJECT_NAME} "rosidl_typesupport_cpp")
-    target_link_libraries(seyond_node "${seyond_node_typesupport}")
-  else()
-    # ROS 2 Foxy fallback
-    rosidl_target_interfaces(seyond_node ${PROJECT_NAME} "rosidl_typesupport_cpp")
-  endif()
+  rosidl_target_interfaces(seyond_node ${PROJECT_NAME} "rosidl_typesupport_cpp")
 
   target_include_directories(seyond_node
     PRIVATE
@@ -74,7 +77,6 @@ if($ENV{ROS_VERSION} MATCHES "2")
     ${SEYOND_SDK_PATH}/apps
     ${SEYOND_SDK_PATH}/src
     ${PCL_INCLUDE_DIRS}
-    ${pcl_conversions_INCLUDE_DIRS}
   )
 
   target_link_directories(seyond_node
@@ -86,15 +88,18 @@ if($ENV{ROS_VERSION} MATCHES "2")
     innolidarsdkclient.a
     innolidarsdkcommon.a
     innolidarutils.a
+    ${PCL_LIBRARIES}
     ${YAML_CPP_LIBRARIES}
   )
 
-  target_link_libraries(seyond_node
-    ${rclcpp_TARGETS}
-    ${std_msgs_TARGETS}
-    ${sensor_msgs_TARGETS}
-    ${pcl_conversions_TARGETS}
-    ${PCL_LIBRARIES}
+  ament_target_dependencies(seyond_node
+    rclcpp
+    PCL
+    std_msgs
+    sensor_msgs
+    message_filters
+    pcl_msgs
+    pcl_conversions
   )
 
   # seyond_test
@@ -102,19 +107,13 @@ if($ENV{ROS_VERSION} MATCHES "2")
     node/seyond_test.cc
   )
 
-  if(COMMAND rosidl_get_typesupport_target)
-    rosidl_get_typesupport_target(seyond_test_typesupport ${PROJECT_NAME} "rosidl_typesupport_cpp")
-    target_link_libraries(seyond_test "${seyond_test_typesupport}")
-  else()
-    # ROS 2 Foxy fallback
-    rosidl_target_interfaces(seyond_test ${PROJECT_NAME} "rosidl_typesupport_cpp")
-  endif()
+  rosidl_target_interfaces(seyond_test ${PROJECT_NAME} "rosidl_typesupport_cpp")
 
-  target_link_libraries(seyond_test
-    ${rclcpp_TARGETS}
-    ${std_msgs_TARGETS}
-    ${sensor_msgs_TARGETS}
-    ${PCL_LIBRARIES}
+  ament_target_dependencies(seyond_test
+    rclcpp
+    PCL
+    std_msgs
+    sensor_msgs
   )
 
   set_target_properties(seyond_node PROPERTIES
@@ -147,7 +146,7 @@ endif($ENV{ROS_VERSION} MATCHES "2")
 
 
 if($ENV{ROS_VERSION} MATCHES "1")
-  add_definitions(-DROS_MAKE)
+  add_definitions(-DROS_FOUND)
 
   set(${PROJECT_NAME}_CATKIN_DEPS
     roscpp
@@ -155,6 +154,7 @@ if($ENV{ROS_VERSION} MATCHES "1")
     sensor_msgs
     std_msgs
     message_generation
+    message_filters
   )
 
   find_package(catkin REQUIRED COMPONENTS
@@ -180,8 +180,9 @@ if($ENV{ROS_VERSION} MATCHES "1")
     ${catkin_INCLUDE_DIRS}
   )
 
-  catkin_package(CATKIN_DEPENDS
-    ${${PROJECT_NAME}_CATKIN_DEPS}
+  catkin_package(
+    CATKIN_DEPENDS ${${PROJECT_NAME}_CATKIN_DEPS}
+    INCLUDE_DIRS node
   )
 
   link_directories(

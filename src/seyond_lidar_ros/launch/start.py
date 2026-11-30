@@ -5,7 +5,6 @@ from launch.substitutions import LaunchConfiguration
 from launch.actions import SetEnvironmentVariable
 from ament_index_python.packages import get_package_share_directory
 
-# from ament_index_python.packages import get_package_share_directory
 import os
 
 
@@ -48,9 +47,20 @@ def generate_launch_description():
                 description='ros frame id'
             ),
             DeclareLaunchArgument(
-                'topic_prefix',
-                default_value='seyond_lidar',
-                description='output topic_prefix'
+                'frame_topic',
+                default_value='iv_points',
+                description='output topic name'
+            ),
+            DeclareLaunchArgument(
+                'packet_topic',
+                default_value='iv_packets',
+                description='output topic name'
+            ),
+
+            DeclareLaunchArgument(
+                'lidar_name',
+                default_value='seyond',
+                description='lidar name'
             ),
             DeclareLaunchArgument(
                 'lidar_ip',
@@ -77,28 +87,13 @@ def generate_launch_description():
                 default_value='1',
                 description='set lidar point cloud multiple return mode, 1/2/3'
             ),
-            DeclareLaunchArgument(
-                'enable_falcon_ring',
-                default_value='False',
-                description='enable falcon ring_id calculation, default false'
-            ),
-            DeclareLaunchArgument(
-                'enable_imu_msg',
-                default_value='false',
-                description='enable IMU message, default false'
-            ),
 
             DeclareLaunchArgument(
                 'continue_live',
                 default_value='False',
                 description='Continue live'
             ),
-            
-            DeclareLaunchArgument(
-                'inno_pc_file',
-                default_value='',
-                description='Path to inno_pc file'
-            ),
+
             DeclareLaunchArgument(
                 'pcap_file',
                 default_value='',
@@ -126,13 +121,18 @@ def generate_launch_description():
             ),
             DeclareLaunchArgument(
                 'min_range',
-                default_value='0.1',
+                default_value='0.4',
                 description='ros point cloud min range'
+            ),
+            DeclareLaunchArgument(
+                'name_value_pairs',
+                default_value='',
+                description='name value pairs, e.g., "name1=value1,name2=value2"'
             ),
             DeclareLaunchArgument(
                 'coordinate_mode',
                 default_value='3',
-                description='specify coordinate transformation, default is 3, 0:up/right/forward 3:forward/left/up'
+                description='ros point cloud coordinate mode, 0/1/2/3/4'
             ),
             DeclareLaunchArgument(
                 'transform_enable',
@@ -186,22 +186,22 @@ def generate_launch_description():
                     {'packet_mode': LaunchConfiguration('packet_mode')},
                     {'aggregate_num': LaunchConfiguration('aggregate_num')},
                     {'frame_id': LaunchConfiguration('frame_id')},
-                    {'topic_prefix': LaunchConfiguration('topic_prefix')},
+                    {'frame_topic': LaunchConfiguration('frame_topic')},
+                    {'packet_topic': LaunchConfiguration('packet_topic')},
+                    {'lidar_name': LaunchConfiguration('lidar_name')},
                     {'lidar_ip': LaunchConfiguration('lidar_ip')},
                     {'port': LaunchConfiguration('port')},
                     {'udp_port': LaunchConfiguration('udp_port')},
                     {'reflectance_mode': LaunchConfiguration('reflectance_mode')},
                     {'multiple_return': LaunchConfiguration('multiple_return')},
-                    {'enable_falcon_ring': LaunchConfiguration('enable_falcon_ring')},
-                    {'enable_imu_msg': LaunchConfiguration('enable_imu_msg')},
                     {'continue_live': LaunchConfiguration('continue_live')},
-                    {'inno_pc_file': LaunchConfiguration('inno_pc_file')},
                     {'pcap_file': LaunchConfiguration('pcap_file')},
                     {'hv_table_file': LaunchConfiguration('hv_table_file')},
                     {'packet_rate': LaunchConfiguration('packet_rate')},
                     {'file_rewind': LaunchConfiguration('file_rewind')},
                     {'max_range': LaunchConfiguration('max_range')},
                     {'min_range': LaunchConfiguration('min_range')},
+                    {'name_value_pairs': LaunchConfiguration('name_value_pairs')},
                     {'coordinate_mode': LaunchConfiguration('coordinate_mode')},
                     {'transform_enable': LaunchConfiguration('transform_enable')},
                     {'x': LaunchConfiguration('x')},

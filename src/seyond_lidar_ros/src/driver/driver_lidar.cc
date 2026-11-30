@@ -1,31 +1,10 @@
-/**********************************************************************************************************************
-Copyright (c) 2023 Seyond
-All rights reserved
-
-By downloading, copying, installing or using the software you agree to this license. If you do not agree to this
-license, do not download, install, copy or use the software.
-
-License Agreement
-For Seyond LiDAR SDK Library
-(2-clause BSD License)
-
-Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
-following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
-disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
-disclaimer in the documentation and/or other materials provided with the distribution.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
-INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
-WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
-USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-**********************************************************************************************************************/
+/*
+ *  Copyright (C) 2025 Seyond Inc.
+ *
+ *  License: Apache License
+ *
+ *  $Id$
+ */
 
 #include "driver_lidar.h"
 
@@ -82,66 +61,42 @@ static void coordinate_transfer(SeyondPoint *point, int32_t coordinate_mode, flo
   }
 }
 
-static void coordinate_imu(std::vector<float>& imu_data, int32_t coordinate_mode) {
-  if (imu_data.size() < 6) {
-    return;
-  }
-  float tmp;
-  switch (coordinate_mode) {
-    case 0:
-        break;
-    case 1:
-      tmp = imu_data[0];
-      imu_data[0] = imu_data[1];
-      imu_data[1] = imu_data[2];
-      imu_data[2] = tmp;
-      tmp = imu_data[3];
-      imu_data[3] = imu_data[4];
-      imu_data[4] = imu_data[5];
-      imu_data[5] = tmp;
-      break;
-    case 2:
-      tmp = imu_data[0];
-      imu_data[0] = imu_data[1];
-      imu_data[1] = tmp;
-      tmp = imu_data[3];
-      imu_data[3] = imu_data[4];
-      imu_data[4] = tmp;
-      break;
-    case 3:
-      tmp = imu_data[0];
-      imu_data[0] = imu_data[2];
-      imu_data[1] = -imu_data[1];
-      imu_data[2] = tmp;
-      tmp = imu_data[3];
-      imu_data[3] = imu_data[5];
-      imu_data[4] = -imu_data[4];
-      imu_data[5] = tmp;
-      break;
-    case 4:
-      tmp = imu_data[0];
-      imu_data[0] = imu_data[2];
-      imu_data[2] = imu_data[1];
-      imu_data[1] = tmp;
-      tmp = imu_data[3];
-      imu_data[3] = imu_data[5];
-      imu_data[5] = imu_data[4];
-      imu_data[4] = tmp;
-      break;
-    default:
-      break;
-  }
-}
-
 DriverLidar::DriverLidar(const LidarConfig& lidar_config) {
-  param_ = lidar_config;
+  replay_rosbag_flag_ = lidar_config.replay_rosbag;
+  packet_mode_ = lidar_config.packet_mode;
 
-  T_2_0_ = Eigen::Matrix4f::Identity();
+  lidar_name_ = lidar_config.lidar_name;
+  lidar_ip_ = lidar_config.lidar_ip;
+  lidar_port_ = lidar_config.port;
+  udp_port_ = lidar_config.udp_port;
+  reflectance_mode_ = lidar_config.reflectance_mode;
+  multiple_return_ = lidar_config.multiple_return;
+
+  continue_live_ = lidar_config.continue_live;
+
+  pcap_file_ = lidar_config.pcap_file;
+  packet_rate_ = lidar_config.packet_rate;
+  file_rewind_ = lidar_config.file_rewind;
+  hv_table_file_ = lidar_config.hv_table_file;
+
+  max_range_ = lidar_config.max_range;
+  min_range_ = lidar_config.min_range;
+  name_value_pairs_ = lidar_config.name_value_pairs;
+  coordinate_mode_ = lidar_config.coordinate_mode;
+
+  transform_enable_ = lidar_config.transform_enable;
+  x_ = lidar_config.x;
+  y_ = lidar_config.y;
+  z_ = lidar_config.z;
+  pitch_ = lidar_config.pitch;
+  yaw_ = lidar_config.yaw;
+  roll_ = lidar_config.roll;
+  transform_matrix_ = lidar_config.transform_matrix;
   init_transform_matrix();
   input_parameter_check();
 
-  if (param_.hv_table_file.size() > 0) {
-    std::ifstream ifs(param_.hv_table_file, std::ios::binary);
+  if (hv_table_file_.size() > 0) {
+    std::ifstream ifs(hv_table_file_, std::ios::binary);
     if (ifs.is_open()) {
       ifs.seekg(0, std::ios::end);
       std::streamsize table_size = ifs.tellg();
@@ -155,13 +110,12 @@ DriverLidar::DriverLidar(const LidarConfig& lidar_config) {
         inno_log_error("hv_table_file is empty");
       }
     } else {
-      inno_log_error("cannot open %s", param_.hv_table_file.c_str());
+      inno_log_error("cannot open %s", hv_table_file_.c_str());
     }
   }
 
   data_buffer.resize(KBUF_SIZE);
   pcl_pc_ptr = pcl::PointCloud<SeyondPoint>::Ptr(new pcl::PointCloud<SeyondPoint>());
-  pcl_pc_ptr->points.reserve(reserve_size_);
 }
 
 DriverLidar::~DriverLidar() {
@@ -170,32 +124,33 @@ DriverLidar::~DriverLidar() {
 }
 
 void DriverLidar::init_transform_matrix() {
-  if (param_.transform_matrix.empty()) {
+  if (transform_matrix_.empty()) {
     double tmp_yaw, tmp_pitch, tmp_roll;
-    if (transform_degree_flag_ || param_.yaw > (2 * M_PI) || param_.yaw < -(2 * M_PI) || param_.pitch > (2 * M_PI) ||
-        param_.pitch < -(2 * M_PI) || param_.roll > (2 * M_PI) || param_.roll < -(2 * M_PI)) {
-      tmp_yaw = param_.yaw * M_PI / 180;
-      tmp_pitch = param_.pitch * M_PI / 180;
-      tmp_roll = param_.roll * M_PI / 180;
-      inno_log_info("%s: transformation: yaw, pitch, roll in degree", param_.lidar_name.c_str());
+    if (transform_degree_flag_ || yaw_ > (2 * M_PI) || yaw_ < -(2 * M_PI) || pitch_ > (2 * M_PI) ||
+        pitch_ < -(2 * M_PI) || roll_ > (2 * M_PI) || roll_ < -(2 * M_PI)) {
+      tmp_yaw = yaw_ * M_PI / 180;
+      tmp_pitch = pitch_ * M_PI / 180;
+      tmp_roll = roll_ * M_PI / 180;
+      inno_log_info("%s: transformation: yaw, pitch, roll in degree", lidar_name_.c_str());
     } else {
-      tmp_yaw = param_.yaw;
-      tmp_pitch = param_.pitch;
-      tmp_roll = param_.roll;
+      tmp_yaw = yaw_;
+      tmp_pitch = pitch_;
+      tmp_roll = roll_;
     }
-    inno_log_info("%s: transformation: x, y, z, yaw, pitch, roll: %.3f %.3f %.3f %.3f %.3f %.3f",
-                  param_.lidar_name.c_str(), param_.x, param_.y, param_.z, param_.yaw, param_.pitch, param_.roll);
+    inno_log_info("%s: transformation: x, y, z, yaw, pitch, roll: %.3f %.3f %.3f %.3f %.3f %.3f", lidar_name_.c_str(),
+                  x_, y_, z_, yaw_, pitch_, roll_);
+
 
     Eigen::Vector3f euler_angle(tmp_yaw, tmp_pitch, tmp_roll);
     Eigen::AngleAxisf roll_AA(euler_angle(2), Eigen::Vector3f::UnitX());
     Eigen::AngleAxisf pitch_AA(euler_angle(1), Eigen::Vector3f::UnitY());
     Eigen::AngleAxisf yaw_AA(euler_angle(0), Eigen::Vector3f::UnitZ());
     Eigen::Matrix3f R = (yaw_AA * pitch_AA * roll_AA).toRotationMatrix();
-    Eigen::Vector3f t(param_.x, param_.y, param_.z);
+    Eigen::Vector3f t(x_, y_, z_);
     T_2_0_.block<3, 3>(0, 0) = R;
     T_2_0_.block<3, 1>(0, 3) = t;
   } else {
-    std::istringstream iss(param_.transform_matrix);
+    std::istringstream iss(transform_matrix_);
     std::string item;
     std::vector<float> m_arr(16);
     char comma;
@@ -210,8 +165,8 @@ void DriverLidar::init_transform_matrix() {
     inno_log_info(
         "%s: transformation matrix:\n %.3f %.3f %.3f %.3f\n %.3f %.3f %.3f %.3f\n %.3f %.3f %.3f %.3f\n %.3f %.3f "
         "%.3f %.3f",
-        param_.lidar_name.c_str(), m_arr[0], m_arr[1], m_arr[2], m_arr[3], m_arr[4], m_arr[5], m_arr[6], m_arr[7],
-        m_arr[8], m_arr[9], m_arr[10], m_arr[11], m_arr[12], m_arr[13], m_arr[14], m_arr[15]);
+        lidar_name_.c_str(), m_arr[0], m_arr[1], m_arr[2], m_arr[3], m_arr[4], m_arr[5], m_arr[6], m_arr[7], m_arr[8],
+        m_arr[9], m_arr[10], m_arr[11], m_arr[12], m_arr[13], m_arr[14], m_arr[15]);
   }
 }
 
@@ -263,20 +218,19 @@ void DriverLidar::start_lidar() {
     return;
   }
 
-  if (param_.replay_rosbag) {
+  if (replay_rosbag_flag_) {
     // packet rosbag replay
     inno_log_info("waiting for rosbag to replay...");
     return;
   }
 
   if (!setup_lidar()) {
-    inno_log_error("%s, setup_lidar failed!", param_.lidar_name.c_str());
+    inno_log_error("%s, setup_lidar failed!", lidar_name_.c_str());
     return;
   }
 
   is_running_ = true;
   start_check_datacallback_thread();
-  start_publish_thread();
 }
 
 void DriverLidar::stop_lidar() {
@@ -291,36 +245,17 @@ void DriverLidar::stop_lidar() {
   if (check_datacallback_thread_.joinable()) {
     check_datacallback_thread_.join();
   }
-
-  publish_thread_running_ = false;
-  pcl_pc_cv_.notify_all();
-  if (publish_thread_.joinable()) {
-    publish_thread_.join();
-  }
-
-  std::lock_guard<std::mutex> lock(pcl_pc_mutex_);
-  if (!frame_data_queue_.empty()) {
-    // clear queue
-    std::queue<FrameData> empty_queue;
-    std::swap(frame_data_queue_, empty_queue);
-  }
 }
 
-
 bool DriverLidar::setup_lidar() {
-  if (param_.pcap_file.size() > 0) {
+  if (pcap_file_.size() > 0) {
     // pcap replay
-    if (param_.udp_port < 0) {
+    if (udp_port_ < 0) {
       inno_log_error("pcap playback mode, udp_port should be set!");
       return false;
     }
 
     if (pcap_playback_process() != 0) {
-      return false;
-    }
-  } else if (param_.inno_pc_file.size() > 0) {
-    // inno pc replay
-    if (inno_pc_playback_process() != 0) {
       return false;
     }
   } else {
@@ -340,10 +275,15 @@ bool DriverLidar::setup_lidar() {
 
 int32_t DriverLidar::lidar_parameter_set() {
   int32_t ret = 0;
+  ret = set_config_name_value();
+  if (ret != 0) {
+    inno_log_warning("%s, set config name failed", lidar_name_.c_str());
+  }
+
   ret = inno_lidar_set_callbacks(lidar_handle_, lidar_message_callback_s, lidar_data_callback_s,
                                  lidar_status_callback_s, NULL, this);
   if (ret != 0) {
-    inno_log_error("%s, inno_lidar_set_callbacks failed!, ret: %d", param_.lidar_name.c_str(), ret);
+    inno_log_error("%s, inno_lidar_set_callbacks failed!, ret: %d", lidar_name_.c_str(), ret);
     return ret;
   }
 
@@ -354,17 +294,16 @@ int32_t DriverLidar::lidar_live_process() {
   enum InnoLidarProtocol protocol_;
   // setup read from live
   uint16_t tmp_udp_port = 0;
-  if (param_.udp_port >= 0) {
+  if (udp_port_ >= 0) {
     protocol_ = INNO_LIDAR_PROTOCOL_PCS_UDP;
-    tmp_udp_port = param_.udp_port;
+    tmp_udp_port = udp_port_;
   } else {
     protocol_ = INNO_LIDAR_PROTOCOL_PCS_TCP;
   }
 
-  lidar_handle_ =
-      inno_lidar_open_live(param_.lidar_name.c_str(), param_.lidar_ip.c_str(), param_.port, protocol_, tmp_udp_port);
+  lidar_handle_ = inno_lidar_open_live(lidar_name_.c_str(), lidar_ip_.c_str(), lidar_port_, protocol_, tmp_udp_port);
   if (lidar_handle_ < 0) {
-    inno_log_error("FATAL: Lidar %s invalid handle", param_.lidar_name.c_str());
+    inno_log_error("FATAL: Lidar %s invalid handle", lidar_name_.c_str());
     return -1;
   }
 
@@ -372,15 +311,15 @@ int32_t DriverLidar::lidar_live_process() {
   // ros always run externally, so we set timeout longer
   ret = inno_lidar_set_config_name_value(lidar_handle_, "LidarClient_Communication/get_conn_timeout_sec", "5.0");
   if (ret != 0) {
-    inno_log_error("%s, inno_lidar_set_config_name_value 'get_conn_timeout_sec 5.0' failed %d",
-                   param_.lidar_name.c_str(), ret);
+    inno_log_error("%s, inno_lidar_set_config_name_value 'get_conn_timeout_sec 5.0' failed %d", lidar_name_.c_str(),
+                   ret);
   }
 
   // enable client sdk midorder_fix
   ret = inno_lidar_set_config_name_value(lidar_handle_, "LidarClient_StageClientRead/misorder_correct_enable", "1");
   if (ret != 0) {
-    inno_log_warning("%s, inno_lidar_set_config_name_value 'misorder_correct_enable 1' failed %d",
-                     param_.lidar_name.c_str(), ret);
+    inno_log_warning("%s, inno_lidar_set_config_name_value 'misorder_correct_enable 1' failed %d", lidar_name_.c_str(),
+                     ret);
   }
 
   // check lidar status
@@ -388,73 +327,70 @@ int32_t DriverLidar::lidar_live_process() {
   ret = inno_lidar_get_attribute_string(lidar_handle_, "enabled", buf, sizeof(buf));
 
   if (ret != 0) {
-    inno_log_error("%s, cannot get lidar status, please check the network connection", param_.lidar_name.c_str());
+    inno_log_error("%s, cannot get lidar status, please check the network connection", lidar_name_.c_str());
   } else {
     double enabled = atof(buf);
     if (enabled == 0) {
-      inno_log_error("%s, lidar internal server is off, please turn on the server", param_.lidar_name.c_str());
+      inno_log_error("%s, lidar internal server is off, please turn on the server", lidar_name_.c_str());
     }
   }
 
-  enum InnoReflectanceMode m =
-      param_.reflectance_mode ? INNO_REFLECTANCE_MODE_REFLECTIVITY : INNO_REFLECTANCE_MODE_INTENSITY;
+  enum InnoReflectanceMode m = reflectance_mode_ ? INNO_REFLECTANCE_MODE_REFLECTIVITY : INNO_REFLECTANCE_MODE_INTENSITY;
   ret = inno_lidar_set_reflectance_mode(lidar_handle_, m);
   if (ret != 0) {
-    inno_log_warning("%s, set_reflectance failed", param_.lidar_name.c_str());
+    inno_log_warning("%s, set_reflectance failed", lidar_name_.c_str());
   }
 
-  ret = inno_lidar_set_return_mode(lidar_handle_, (InnoMultipleReturnMode)param_.multiple_return);
+  ret = inno_lidar_set_return_mode(lidar_handle_, (InnoMultipleReturnMode)multiple_return_);
   if (ret != 0) {
-    inno_log_warning("%s, set_return_mode failed", param_.lidar_name.c_str());
+    inno_log_warning("%s, set_return_mode failed", lidar_name_.c_str());
   }
 
-  if (param_.enable_falcon_ring) {
-    ret = inno_lidar_set_attribute_string(lidar_handle_, "use_ring_id", "1");
-    if (ret != 0) {
-      inno_log_warning("%s, set use_ring_id failed", param_.lidar_name.c_str());
-    }
-    void *converter = inno_lidar_get_ring_id_converter(lidar_handle_);
-    ring_id_converter_ = reinterpret_cast<RingIdConverterInterface *>(converter);
-    if (ring_id_converter_ == nullptr) {
-      inno_log_warning("%s, get ring id converter failed.", param_.lidar_name.c_str());
-    }
-  }
-
-  return 0;
-}
-
-int32_t DriverLidar::inno_pc_playback_process() {
-  lidar_handle_ = inno_lidar_open_file(param_.lidar_name.c_str(), param_.inno_pc_file.c_str(), false,
-                                       param_.packet_rate, param_.file_rewind, 0);
-  if (lidar_handle_ < 0) {
-    inno_log_error("FATAL: Lidar %s invalid handle", param_.lidar_name.c_str());
-    return -1;
-  }
   return 0;
 }
 
 int32_t DriverLidar::pcap_playback_process() {
   InputParam param;
   param.pcap_param.source_type = SOURCE_PCAP;
-  if (param_.pcap_file.size() >= sizeof(param.pcap_param.filename)) {
-    inno_log_error("pcap_file path is too long, should be less than %lu", sizeof(param.pcap_param.filename));
-    return -1;
-  }
-  if (param_.lidar_ip.size() >= sizeof(param.pcap_param.lidar_ip)) {
-    inno_log_error("lidar_ip is too long, should be less than %lu", sizeof(param.pcap_param.lidar_ip));
-    return -1;
-  }
-  strncpy(param.pcap_param.filename, param_.pcap_file.c_str(), param_.pcap_file.length() + 1);
-  strncpy(param.pcap_param.lidar_ip, param_.lidar_ip.c_str(), param_.lidar_ip.length() + 1);
-  param.pcap_param.data_port = param_.udp_port;
-  param.pcap_param.message_port = param_.udp_port;
-  param.pcap_param.status_port = param_.udp_port;
-  param.pcap_param.play_rate = param_.packet_rate;
-  param.pcap_param.rewind = param_.file_rewind;
-  lidar_handle_ = inno_lidar_open_ctx(param_.lidar_name.c_str(), &param);
+  strncpy(param.pcap_param.filename, pcap_file_.c_str(), pcap_file_.length() + 1);
+  strncpy(param.pcap_param.lidar_ip, lidar_ip_.c_str(), lidar_ip_.length() + 1);
+  param.pcap_param.data_port = udp_port_;
+  param.pcap_param.message_port = udp_port_;
+  param.pcap_param.status_port = udp_port_;
+  param.pcap_param.play_rate = packet_rate_;
+  param.pcap_param.rewind = file_rewind_;
+  inno_log_info("## pcap_file is %s, device_ip_ is %s, play_rate is %d, rewind id %d, %d/%d/%d ##", pcap_file_.c_str(),
+                lidar_ip_.c_str(), packet_rate_, file_rewind_, udp_port_, udp_port_, udp_port_);
+  lidar_handle_ = inno_lidar_open_ctx(lidar_name_.c_str(), &param);
   if (lidar_handle_ < 0) {
-    inno_log_error("FATAL: Lidar %s invalid handle", param_.lidar_name.c_str());
+    inno_log_error("FATAL: Lidar %s invalid handle", lidar_name_.c_str());
     return -1;
+  }
+  return 0;
+}
+
+int32_t DriverLidar::set_config_name_value() {
+  if (name_value_pairs_.size() > 0) {
+    char *rest = NULL;
+    char *token;
+    char *nv = strdup(name_value_pairs_.c_str());
+    inno_log_info("Use name_value_pairs %s", name_value_pairs_.c_str());
+    if (nv) {
+      for (token = strtok_r(nv, ",", &rest); token != NULL; token = strtok_r(NULL, ",", &rest)) {
+        char *eq = strchr(token, '=');
+        if (eq) {
+          *eq = 0;
+          if (inno_lidar_set_config_name_value(lidar_handle_, token, eq + 1) != 0) {
+            inno_log_warning("bad name_value pairs %s", nv);
+            break;
+          }
+        } else {
+          inno_log_warning("bad name_value pairs %s", nv);
+          break;
+        }
+      }
+      free(nv);
+    }
   }
   return 0;
 }
@@ -463,9 +399,8 @@ int32_t DriverLidar::lidar_data_callback(const InnoDataPacket *pkt) {
   is_receive_data_ = true;
 
   if (current_frame_id_ == -1) {
-    frame_start_ts_ = pkt->common.ts_start_us;
     current_frame_id_ = pkt->idx;
-    inno_log_info("%s, get first frame id %lu", param_.lidar_name.c_str(), current_frame_id_);
+    inno_log_info("%s, get first frame id %lu", lidar_name_.c_str(), current_frame_id_);
     return 0;
   }
 
@@ -474,56 +409,34 @@ int32_t DriverLidar::lidar_data_callback(const InnoDataPacket *pkt) {
     int32_t ret = inno_lidar_get_anglehv_table(lidar_handle_, reinterpret_cast<InnoDataPacket*>(anglehv_table_.data()));
     if (ret == 0) {
       anglehv_table_init_ = true;
-      inno_log_info("%s, Get Generic Compact Table", param_.lidar_name.c_str());
+      inno_log_info("%s, Get Generic Compact Table", lidar_name_.c_str());
     } else {
-      inno_log_error("%s, Get Generic Compact Table failed", param_.lidar_name.c_str());
+      inno_log_error("%s, Get Generic Compact Table failed", lidar_name_.c_str());
     }
   }
 
-  bool is_next_frame = false;
+  bool next_idx_flag = false;
   if (current_frame_id_ != pkt->idx) {
-    is_next_frame = true;
+    next_idx_flag = true;
     current_frame_id_ = pkt->idx;
   }
 
-  if (param_.packet_mode) {
+  if (packet_mode_) {
     uint64_t pkt_len = sizeof(InnoDataPacket) + pkt->item_number * pkt->item_size;
-    packet_publish_cb_(reinterpret_cast<const int8_t *>(pkt), pkt_len, frame_start_ts_, is_next_frame);
+    packet_publish_cb_(reinterpret_cast<const int8_t *>(pkt), pkt_len, pkt->common.ts_start_us, next_idx_flag);
+  } else {
+    if (next_idx_flag) {
+      transform_pointcloud();
+      frame_publish_cb_(*pcl_pc_ptr, pkt->common.ts_start_us);
+      pcl_pc_ptr->clear();
+    }
+    convert_and_parse(pkt);
   }
-  if (is_next_frame) {
-    transform_pointcloud();
-    bool is_empty = false;
-    pcl_pc_ptr->width = pcl_pc_ptr->points.size();
-    if (pcl_pc_ptr->width > reserve_size_) {
-      reserve_size_ = pcl_pc_ptr->width + 20000;
-    }
-    pcl_pc_ptr->height = 1;
-    {
-      std::unique_lock<std::mutex> lock(pcl_pc_mutex_);
-      is_empty = frame_data_queue_.empty();
-      if (frame_data_queue_.size() > 10) {
-        std::queue<FrameData> empty_queue;
-        std::swap(frame_data_queue_, empty_queue);
-        inno_log_warning("%s, publish queue is too long, drop old frames", param_.lidar_name.c_str());
-      }
-      FrameData frame_data;
-      frame_data.cloud_ptr = pcl_pc_ptr;
-      frame_data.timestamp = frame_start_ts_;
-      frame_data_queue_.push(frame_data);
-    }
-    if (is_empty) {
-      pcl_pc_cv_.notify_one();
-    }
-    frame_start_ts_ = pkt->common.ts_start_us;
-    pcl_pc_ptr = pcl::PointCloud<SeyondPoint>::Ptr(new pcl::PointCloud<SeyondPoint>());
-    pcl_pc_ptr->points.reserve(reserve_size_);
-  }
-  convert_and_parse(pkt);
   return 0;
 }
 
 void DriverLidar::transform_pointcloud() {
-  if (param_.transform_enable) {
+  if (transform_enable_) {
     pcl::transformPointCloud(*pcl_pc_ptr, *pcl_pc_ptr, T_2_0_);
   }
 }
@@ -540,14 +453,14 @@ void DriverLidar::convert_and_parse(const InnoDataPacket *pkt) {
           pkt, reinterpret_cast<InnoDataPacket *>(&data_buffer[0]), data_buffer.size(), false,
           reinterpret_cast<InnoDataPacket *>(anglehv_table_.data()));
     } else {
-      InnoDataPacketUtils::convert_to_xyz_pointcloud(*pkt, reinterpret_cast<InnoDataPacket *>(&data_buffer[0]),
-                                                     data_buffer.size(), false, ring_id_converter_, nullptr, false);
+      inno_lidar_convert_to_xyz_pointcloud(pkt, reinterpret_cast<InnoDataPacket *>(&data_buffer[0]),
+                                           data_buffer.size(), false);
     }
     data_packet_parse(reinterpret_cast<InnoDataPacket *>(&data_buffer[0]));
   } else if (CHECK_XYZ_POINTCLOUD_DATA(pkt->type)) {
     data_packet_parse(pkt);
   } else {
-    inno_log_error("%s, pkt type %d is not supported", param_.lidar_name.c_str(), pkt->type);
+    inno_log_error("%s, pkt type %d is not supported", lidar_name_.c_str(), pkt->type);
   }
 }
 
@@ -570,7 +483,7 @@ template <typename PointType>
 void DriverLidar::point_xyz_data_parse(bool is_use_refl, uint32_t point_num, PointType point_ptr) {
   for (uint32_t i = 0; i < point_num; ++i, ++point_ptr) {
     SeyondPoint point;
-    if (point_ptr->radius > param_.max_range || point_ptr->radius < param_.min_range) {
+    if (point_ptr->radius > max_range_ || point_ptr->radius < min_range_) {
       continue;
     }
 
@@ -583,23 +496,20 @@ void DriverLidar::point_xyz_data_parse(bool is_use_refl, uint32_t point_num, Poi
 #ifdef ENABLE_XYZIT
     if constexpr (std::is_same<PointType, const InnoEnXyzPoint *>::value) {
       point.elongation = 0;
-      point.scan_id = point_ptr->scan_id;
     } else if constexpr (std::is_same<PointType, const InnoXyzPoint *>::value) {
       point.elongation = point_ptr->elongation;
-      if (param_.enable_falcon_ring) {
-        point.scan_id = point_ptr->ring_id;
-      } else {
-        point.scan_id = point_ptr->scan_id;
-      }
     }
     int32_t roi = point_ptr->in_roi == 3 ? (1 << 2) : 0;
+    point.scan_id = point_ptr->scan_id;
     point.scan_idx = point_ptr->scan_idx;
     point.flags = point_ptr->channel | roi | (point_ptr->facet << 3);
     point.is_2nd_return = point_ptr->is_2nd_return;
     point.timestamp = point_ptr->ts_10us / ten_us_in_second_c + current_ts_start_;
 #endif
-    coordinate_transfer(&point, param_.coordinate_mode, point_ptr->x, point_ptr->y, point_ptr->z);
+    coordinate_transfer(&point, coordinate_mode_, point_ptr->x, point_ptr->y, point_ptr->z);
     pcl_pc_ptr->points.push_back(point);
+    ++pcl_pc_ptr->width;
+    pcl_pc_ptr->height = 1;
   }
 }
 
@@ -614,73 +524,51 @@ void DriverLidar::lidar_message_callback(uint32_t from_remote, enum InnoMessageL
   } else if (level < INNO_MESSAGE_LEVEL_WARNING) {
     inno_log_error("%s%s level=%d, code=%d, message=%s", remote, inno_log_header_g[level], level, code, msg);
   }
+
+  if ((level <= INNO_MESSAGE_LEVEL_CRITICAL && code != INNO_MESSAGE_CODE_LIB_VERSION_MISMATCH) ||
+             (code == INNO_MESSAGE_CODE_CANNOT_READ)) {
+    fatal_error_ = true;
+  }
 }
 
 int32_t DriverLidar::lidar_status_callback(const InnoStatusPacket *pkt) {
-
-  if (param_.enable_imu_msg) {
-    InnoStatusPacket tmp_pkt = *pkt;
-    if (static_cast<InnoLidarType>(pkt->common.lidar_type) == INNO_LIDAR_TYPE_FALCON) {
-      inno_lidar_correct_imu_status(pkt, &tmp_pkt);
-    }
-    std::vector<float> imu_data;
-    imu_data.resize(6);
-
-    // only for unit imu data
-    // unit g, convert to m/s^2
-    const float G = 9.80665f;
-    imu_data[0] = static_cast<float>(tmp_pkt.sensor_readings.accel_unit_x) / 100000.0f * G;
-    imu_data[1] = static_cast<float>(tmp_pkt.sensor_readings.accel_unit_y) / 100000.0f * G;
-    imu_data[2] = static_cast<float>(tmp_pkt.sensor_readings.accel_unit_z) / 100000.0f * G;
-
-    // unit: deg/s, convert to rad/s
-    const float DEG2RAD = M_PI / 180.0f;
-    imu_data[3] = static_cast<float>(tmp_pkt.sensor_readings.gyro_unit_x) / 100000.0f * DEG2RAD;
-    imu_data[4] = static_cast<float>(tmp_pkt.sensor_readings.gyro_unit_y) / 100000.0f * DEG2RAD;
-    imu_data[5] = static_cast<float>(tmp_pkt.sensor_readings.gyro_unit_z) / 100000.0f * DEG2RAD;
-
-    // ensure imu data in lidar coordinate before transform
-    coordinate_imu(imu_data, param_.coordinate_mode);
-
-    if (param_.transform_enable) {
-      Eigen::Matrix3f R = T_2_0_.block<3, 3>(0, 0);
-      Eigen::Vector3f accel(imu_data[0], imu_data[1], imu_data[2]);
-      Eigen::Vector3f gyro(imu_data[3], imu_data[4], imu_data[5]);
-      accel = R * accel;
-      gyro = R * gyro;
-      imu_data[0] = accel(0); imu_data[1] = accel(1); imu_data[2] = accel(2);
-      imu_data[3] = gyro(0);  imu_data[4] = gyro(1);  imu_data[5] = gyro(2);
-    }
-
-    uint64_t imu_timestamp = (tmp_pkt.sensor_readings.imu_ts_nsec == 0)
-                                 ? static_cast<uint64_t> (pkt->common.ts_start_us  * 1000)
-                                 : tmp_pkt.sensor_readings.imu_ts_nsec;
-    imu_data_publish_cb_(imu_data, imu_timestamp);
+  // sanity check
+  if (!inno_lidar_check_status_packet(pkt, 0)) {
+    inno_log_error("%s, corrupted pkt->idx = %" PRI_SIZEU, lidar_name_.c_str(), pkt->idx);
+    return -1;
   }
 
-  if (pkt->idx % 200 == 0) {
+  static uint64_t cnt = 0;
+  if (cnt++ % 100 == 1) {
     constexpr uint64_t buf_size = 2048;
     char buf[buf_size]{0};
 
     int32_t ret = inno_lidar_printf_status_packet(pkt, buf, buf_size);
     if (ret > 0) {
-      inno_log_info("%s, Received status packet #%" PRI_SIZELU ": %s", param_.lidar_name.c_str(), pkt->idx, buf);
+      inno_log_info("%s, Received status packet #%" PRI_SIZELU ": %s", lidar_name_.c_str(), cnt, buf);
+    } else {
+      inno_log_warning("%s, Received status packet #%" PRI_SIZELU ": errorno: %d", lidar_name_.c_str(), cnt, ret);
     }
   }
   return 0;
 }
 
 void DriverLidar::input_parameter_check() {
-  if (param_.min_range >= param_.max_range) {
-    inno_log_error("%s, The maximum range is less than The minimum range", param_.lidar_name.c_str());
+  if (min_range_ >= max_range_) {
+    inno_log_error("%s, The maximum range is less than The minimum range", lidar_name_.c_str());
   }
 
-  if (param_.max_range < 2.0) {
-    inno_log_error("%s, The maximum range is less than the blind spot", param_.lidar_name.c_str());
+  if (max_range_ < 2.0) {
+    inno_log_error("%s, The maximum range is less than the blind spot", lidar_name_.c_str());
   }
 
-  if (param_.min_range > 550.0) {
-    inno_log_error("%s, The minimum range is greater than the lidar effective distance", param_.lidar_name.c_str());
+  if (min_range_ > 550.0) {
+    inno_log_error("%s, The minimum range is greater than the lidar effective distance", lidar_name_.c_str());
+  }
+
+  if (!(packet_mode_) && replay_rosbag_flag_) {
+    inno_log_warning("%s, The replay_rosbag is only valid in packets mode, turn on packets mode", lidar_name_.c_str());
+    packet_mode_ = true;
   }
 }
 
@@ -691,13 +579,13 @@ void DriverLidar::start_check_datacallback_thread() {
     do {
       start_val = inno_lidar_start(lidar_handle_);
       if (start_val != 0) {
-        inno_log_error("%s, inno_lidar_start failed!", param_.lidar_name.c_str());
+        inno_log_error("%s, inno_lidar_start failed!", lidar_name_.c_str());
         {
           std::unique_lock<std::mutex> lock(running_mutex_);
           running_cv_.wait_for(lock, std::chrono::seconds(10));
         }
       }
-    } while (start_val != 0 && param_.continue_live && is_running_);
+    } while (start_val != 0 && continue_live_ && is_running_);
 
     // check if the lidar is alive
     while (is_running_) {
@@ -707,44 +595,21 @@ void DriverLidar::start_check_datacallback_thread() {
       }
       if (is_receive_data_.load()) {
         is_receive_data_ = false;
-        inno_log_info("%s is alive", param_.lidar_name.c_str());
+        inno_log_info("%s is alive", lidar_name_.c_str());
+      }
+      // fatal error, reconnect
+      if (fatal_error_ && continue_live_) {
+        fatal_error_ = false;
+        stop_lidar();
+        start_lidar();
+        break;
       }
       {
         std::unique_lock<std::mutex> lock(running_mutex_);
         running_cv_.wait_for(lock, std::chrono::seconds(10));
       }
     }
-    inno_log_info("%s is stopped", param_.lidar_name.c_str());
-  });
-}
-
-void DriverLidar::start_publish_thread() {
-  publish_thread_running_ = true;
-  publish_thread_ = std::thread([this]() {
-    while (publish_thread_running_) {
-      std::unique_lock<std::mutex> lock(pcl_pc_mutex_);
-      pcl_pc_cv_.wait_for(lock, std::chrono::milliseconds(150),
-                  [this] { return !frame_data_queue_.empty() || !publish_thread_running_; });
-      if (!publish_thread_running_) {
-        break;
-      }
-      while (!frame_data_queue_.empty()) {
-        auto data = frame_data_queue_.front();
-        frame_data_queue_.pop();
-        lock.unlock();
-        std::chrono::time_point<std::chrono::steady_clock> start_time = std::chrono::steady_clock::now();
-        if (frame_publish_cb_) {
-          frame_publish_cb_(*(data.cloud_ptr), data.timestamp);
-        }
-        std::chrono::time_point<std::chrono::steady_clock> end_time = std::chrono::steady_clock::now();
-        std::chrono::duration<double> elapsed_seconds = end_time - start_time;
-        if (elapsed_seconds.count() > 0.05) {
-          inno_log_warning("%s, publish pointcloud takes %.3f seconds",
-                           param_.lidar_name.c_str(), elapsed_seconds.count());
-        }
-        lock.lock();
-      }
-    }
+    inno_log_info("%s is stopped", lidar_name_.c_str());
   });
 }
 

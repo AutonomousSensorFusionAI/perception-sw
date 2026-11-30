@@ -1,31 +1,10 @@
-/**********************************************************************************************************************
-Copyright (c) 2024 Seyond
-All rights reserved
-
-By downloading, copying, installing or using the software you agree to this license. If you do not agree to this
-license, do not download, install, copy or use the software.
-
-License Agreement
-For Seyond LiDAR SDK Library
-(2-clause BSD License)
-
-Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
-following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
-disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
-disclaimer in the documentation and/or other materials provided with the distribution.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
-INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
-WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
-USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-**********************************************************************************************************************/
+/**
+ *  Copyright (C) 2025 - Seyond Inc.
+ *
+ *  All Rights Reserved.
+ *
+ *  $Id$
+ */
 
 
 #pragma once
@@ -69,7 +48,6 @@ class ROSDemo {
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr inno_frame_sub_{nullptr};
   rclcpp::Subscription<seyond::msg::SeyondScan>::SharedPtr inno_pkt_sub_{nullptr};
 
-  std::string topic_prefix_;
   std::string packet_topic_;
   std::string frame_topic_;
   std::chrono::steady_clock::time_point curr_time_;
@@ -91,7 +69,7 @@ class ROSDemo {
   bool is_print_packet_loss_rate_{false};
 };
 
-inline ROSDemo::~ROSDemo() {
+ROSDemo::~ROSDemo() {
   if (is_print_packet_loss_rate_) {
     total_expected_packets_count_ += last_sub_seq_ - cur_start_sub_seq_;
     ROS_INFO(
@@ -101,14 +79,13 @@ inline ROSDemo::~ROSDemo() {
   }
 }
 
-inline void ROSDemo::init() {
+void ROSDemo::init() {
   node_ptr_ = rclcpp::Node::make_shared("test", rclcpp::NodeOptions()
                                                     .allow_undeclared_parameters(true)
                                                     .automatically_declare_parameters_from_overrides(true)
                                                     .use_intra_process_comms(true));
-  node_ptr_->get_parameter_or<std::string>("topic_prefix", topic_prefix_, "seyond_lidar");
-  frame_topic_ = topic_prefix_ + "/pointcloud";
-  packet_topic_ = topic_prefix_ + "/packet";
+  node_ptr_->get_parameter_or<std::string>("frame_topic", frame_topic_, "iv_points");
+  node_ptr_->get_parameter_or<std::string>("packet_topic", packet_topic_, "iv_packets");
   node_ptr_->get_parameter_or<bool>("stamp", is_print_frame_stamp_, false);
   node_ptr_->get_parameter_or<bool>("hz", is_print_frame_hz_, false);
   node_ptr_->get_parameter_or<int32_t>("window", window_, 30);
@@ -130,20 +107,20 @@ inline void ROSDemo::init() {
       packet_topic_, 100, std::bind(&ROSDemo::subscribePacket, this, std::placeholders::_1));
 }
 
-inline void ROSDemo::spin() {
+void ROSDemo::spin() {
   rclcpp::spin(this->node_ptr_);
 }
 
-inline void ROSDemo::subscribePointCloud(const sensor_msgs::msg::PointCloud2::SharedPtr msg) {
+void ROSDemo::subscribePointCloud(const sensor_msgs::msg::PointCloud2::SharedPtr msg) {
   if (is_print_frame_stamp_) printFrameStamp(msg);
   if (is_print_frame_hz_) printFrameHZ(msg);
 }
 
-inline void ROSDemo::printFrameStamp(const sensor_msgs::msg::PointCloud2::SharedPtr &msg) {
+void ROSDemo::printFrameStamp(const sensor_msgs::msg::PointCloud2::SharedPtr &msg) {
   ROS_INFO("sec: %d, nanosec: %09d", msg->header.stamp.sec, msg->header.stamp.nanosec);
 }
 
-inline void ROSDemo::printFrameHZ(const sensor_msgs::msg::PointCloud2::SharedPtr &msg) {
+void ROSDemo::printFrameHZ(const sensor_msgs::msg::PointCloud2::SharedPtr &msg) {
   static int32_t i = 0;
   if (first_time_) {
     last_time_ = std::chrono::steady_clock::now();
@@ -162,12 +139,12 @@ inline void ROSDemo::printFrameHZ(const sensor_msgs::msg::PointCloud2::SharedPtr
   }
 }
 
-inline void ROSDemo::subscribePacket(const seyond::msg::SeyondScan::SharedPtr msg) {
+void ROSDemo::subscribePacket(const seyond::msg::SeyondScan::SharedPtr msg) {
   if (is_print_packet_size_) printPacketSize(msg);
   if (is_print_packet_loss_rate_) printPacketLossRate(msg);
 }
 
-inline void ROSDemo::printPacketSize(const seyond::msg::SeyondScan::SharedPtr &msg) {
+void ROSDemo::printPacketSize(const seyond::msg::SeyondScan::SharedPtr &msg) {
   packet_size_ += msg->size;
   if (msg->is_last_scan) {
     ROS_INFO("packet size per frame: %d", packet_size_);
@@ -175,7 +152,7 @@ inline void ROSDemo::printPacketSize(const seyond::msg::SeyondScan::SharedPtr &m
   }
 }
 
-inline void ROSDemo::printPacketLossRate(const seyond::msg::SeyondScan::SharedPtr &msg) {
+void ROSDemo::printPacketLossRate(const seyond::msg::SeyondScan::SharedPtr &msg) {
   packet_size_ += msg->size;
   for (const auto &packet : msg->packets) {
     received_packets_count_++;
@@ -200,7 +177,7 @@ inline void ROSDemo::printPacketLossRate(const seyond::msg::SeyondScan::SharedPt
       cur_start_sub_seq_ = last_sub_seq_;
       double packet_loss_rate =
           1.0 - static_cast<double>(received_packets_count_) / static_cast<double>(total_expected_packets_count_ + 1);
-      ROS_INFO("Total packet loss rate: %.5lf %% [%d/%d]", packet_loss_rate * 100.0, received_packets_count_,
+      ROS_INFO("Total packet loss rate: %.5lf %% [%d/%d]", packet_loss_rate, received_packets_count_,
                total_expected_packets_count_ + 1);
     }
   }
