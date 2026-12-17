@@ -1,10 +1,31 @@
-/**
- *  Copyright (C) 2025 - Seyond Inc.
- *
- *  All Rights Reserved.
- *
- *  $Id$
- */
+/**********************************************************************************************************************
+Copyright (c) 2025 Seyond
+All rights reserved
+
+By downloading, copying, installing or using the software you agree to this license. If you do not agree to this
+license, do not download, install, copy or use the software.
+
+License Agreement
+For Seyond LiDAR SDK Library
+(2-clause BSD License)
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
+USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+**********************************************************************************************************************/
 
 
 #pragma once
@@ -42,7 +63,7 @@ class YamlTools {
 
     common_config.log_level = config_["common"]["log_level"].as<std::string>("info");
     common_config.fusion_enable = config_["common"]["fusion_enable"].as<bool>(false);
-    common_config.fusion_topic = config_["common"]["fusion_topic"].as<std::string>("/iv_points_fusion");
+    common_config.fusion_topic = config_["common"]["fusion_topic"].as<std::string>("/lidar/points");
 
     if (config_["lidars"]) {
       for (auto lidar_config : config_["lidars"]) {
@@ -61,6 +82,7 @@ class YamlTools {
         tmp_config.udp_port = lidar_config["lidar"]["udp_port"].as<int32_t>(8010);
         tmp_config.reflectance_mode = lidar_config["lidar"]["reflectance_mode"].as<bool>(true);
         tmp_config.multiple_return = lidar_config["lidar"]["multiple_return"].as<int32_t>(1);
+        tmp_config.enable_falcon_ring = lidar_config["lidar"]["enable_falcon_ring"].as<bool>(false);
 
         tmp_config.continue_live = lidar_config["lidar"]["continue_live"].as<bool>(false);
 
@@ -106,6 +128,7 @@ class YamlTools {
       "\tudp_port: %d\n"
       "\treflectance_mode: %d\n"
       "\tmultiple_return: %d\n"
+      "\tenable_falcon_ring: %d\n"
       "\tcontinue_live: %d\n"
       "\tpcap_file: %s\n"
       "\thv_table_file: %s\n"
@@ -126,7 +149,8 @@ class YamlTools {
       lidar_config.replay_rosbag, lidar_config.packet_mode, lidar_config.aggregate_num,
       lidar_config.frame_id.c_str(), lidar_config.packet_topic.c_str(), lidar_config.frame_topic.c_str(),
       lidar_config.lidar_name.c_str(), lidar_config.lidar_ip.c_str(), lidar_config.port, lidar_config.udp_port,
-      lidar_config.reflectance_mode, lidar_config.multiple_return, lidar_config.continue_live,
+      lidar_config.reflectance_mode, lidar_config.multiple_return,
+      lidar_config.enable_falcon_ring, lidar_config.continue_live,
       lidar_config.pcap_file.c_str(), lidar_config.hv_table_file.c_str(),
       lidar_config.packet_rate, lidar_config.file_rewind, lidar_config.max_range,
       lidar_config.min_range, lidar_config.name_value_pairs.c_str(), lidar_config.coordinate_mode,

@@ -30,10 +30,6 @@ endif()
 if($ENV{ROS_VERSION} MATCHES "2")
   add_definitions(-DROS2_FOUND)
 
-  if(($ENV{ROS_DISTRO} MATCHES "jazzy"))
-    add_definitions(-DROS_JAZZY)
-  endif()
-
   if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_compile_options(-Wno-format-extra-args -Wno-format -Wno-format-security)
   endif()
@@ -45,7 +41,6 @@ if($ENV{ROS_VERSION} MATCHES "2")
   find_package(sensor_msgs REQUIRED)
   find_package(PCL REQUIRED)
   find_package(message_filters REQUIRED)
-  find_package(pcl_msgs REQUIRED)
   find_package(pcl_conversions REQUIRED)
   find_package(builtin_interfaces REQUIRED)
   find_package(rosidl_default_generators REQUIRED)
@@ -56,9 +51,6 @@ if($ENV{ROS_VERSION} MATCHES "2")
     "msg/SeyondScan.msg"
     DEPENDENCIES std_msgs
   )
-
-  # add PCL include PATH
-  list(APPEND PCL_INCLUDE_DIRS /opt/ros/$ENV{ROS_DISTRO}/include)
 
   include_directories(./)
 
@@ -98,7 +90,6 @@ if($ENV{ROS_VERSION} MATCHES "2")
     std_msgs
     sensor_msgs
     message_filters
-    pcl_msgs
     pcl_conversions
   )
 
@@ -129,7 +120,6 @@ if($ENV{ROS_VERSION} MATCHES "2")
   install(FILES
     launch/start.py
     launch/test.py
-    launch/start_with_config.py
     DESTINATION share/${PROJECT_NAME}
   )
   install(FILES
@@ -137,7 +127,6 @@ if($ENV{ROS_VERSION} MATCHES "2")
     DESTINATION share/${PROJECT_NAME}/rviz
   )
   install(FILES
-    config/config.yaml
     DESTINATION share/${PROJECT_NAME}
   )
 
@@ -180,9 +169,8 @@ if($ENV{ROS_VERSION} MATCHES "1")
     ${catkin_INCLUDE_DIRS}
   )
 
-  catkin_package(
-    CATKIN_DEPENDS ${${PROJECT_NAME}_CATKIN_DEPS}
-    INCLUDE_DIRS node
+  catkin_package(CATKIN_DEPENDS
+    ${${PROJECT_NAME}_CATKIN_DEPS}
   )
 
   link_directories(
