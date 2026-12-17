@@ -120,6 +120,8 @@ if($ENV{ROS_VERSION} MATCHES "2")
   install(FILES
     launch/start.py
     launch/test.py
+    launch/start_with_config_fl.py
+    launch/start_with_config_fr.py
     DESTINATION share/${PROJECT_NAME}
   )
   install(FILES
@@ -127,6 +129,8 @@ if($ENV{ROS_VERSION} MATCHES "2")
     DESTINATION share/${PROJECT_NAME}/rviz
   )
   install(FILES
+    config/config_fl.yaml
+    config/config_fr.yaml
     DESTINATION share/${PROJECT_NAME}
   )
 

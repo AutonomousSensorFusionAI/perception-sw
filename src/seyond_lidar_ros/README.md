@@ -1,57 +1,73 @@
-# About the package
-  This is the primary package of the Seyond LiDAR ROS driver.
+## 필요 환경 설치
 
-  **directory structure**
+sudo apt-get update
 
-```
-├── config                              // lidar config file
-├── launch                              // ros1 & ros2 launch file
-├── msg                                 // msg file
-├── node                                // main file
-│   ├── seyond_node.cc
-│   └── seyond_test.cc
-├── rviz                                // rviz config file
-├── src
-│   ├── driver
-│   │   ├── driver_lidar.cc
-│   │   ├── driver_lidar.h
-│   │   ├── point_types.h
-│   │   ├── ros1_driver_adapter.hpp
-│   │   ├── ros2_driver_adapter.hpp
-│   │   └── yaml_tools.hpp
-│   ├── multi_fusion                    // for multiple lidars fusion
-│   │   ├── ros1_multi_fusion.hpp
-│   │   └── ros2_multi_fusion.hpp
-│   ├── test                            // test node code
-│   │   ├── ros1_test.hpp
-│   │   └── ros2_test.hpp
-│   └── seyond_sdk                      // seyond sdk
-├── package.xml
-├── CMakeLists.txt
-├── LICENSE
-└── README.md
+sudo apt-get install -y  libyaml-cpp-dev
 
-```
+git submodule update --init --recursive
 
-# Compile
 
- 1. **Copy**
-  copy /seyond_lidar_ros/ directory to your ROS/ROS2 workspace
- 
- 2. **Build Seyond SDK**
-  ```bash
-  cd seyond_lidar_ros/src/seyond_sdk/build
-  ./build_unix.sh
-  cd -
-  ```
-  if not success, please refer to the latest Seyond SDK documentation
+## seyond_sdk 빌드
+#### https://github.com/Seyond-Inc/seyond_ros_driver/blob/main/src/seyond_lidar_ros/README.md 참고
 
- 3. **Build ros package**
-  ```bash
-  source /opt/ros/<ROS_DISTRO>/setup.sh
-  // for ROS
-  catkin_make install
+cd /home/wise/adsp_perception_lidar/src/seyond_lidar_ros/src/seyond_sdk/build
 
-  // for ROS2
-  colcon build
-  ```
+./build_unix.sh
+
+
+## seyond_lidar_ros 빌드
+
+cd /home/wise/adsp_perception_lidar
+
+colcon build
+
+
+## launch
+ros2 launch seyond start_with_config_fl.py
+
+ros2 launch seyond start_with_config_fr.py
+
+
+
+
+
+
+## robin IP 변경
+
+1. ATC PC 준비
+
+2. seyond_lidar_ros/src/seyond_sdk/apps/tools/lidar_util 위치로 접속
+
+3. ls → innovusion_lidar_util 파일 있는지 확인
+
+4. chmod 777 innovusion_lidar_util
+
+4. (default IP 확인) ./innovusion_lidar_util <lidar IP> get_network
+
+    ./innovusion_lidar_util 192.168.0.131 get_network
+
+    ./innovusion_lidar_util 192.168.0.132 get_network
+
+5. (IP 변경) ./innovusion_lidar_util <lidar IP> set_network <바꿀 IP> <바꿀 netmask> <바꿀 gateway>
+
+    ./innovusion_lidar_util 192.168.0.131 set_network 192.168.1.201 255.255.255.0 192.168.1.1
+
+    ./innovusion_lidar_util 192.168.0.132 set_network 192.168.2.201 255.255.255.0 192.168.2.1
+
+6. (라이다 재부팅) ./innovusion_lidar_util <lidar IP> soft_reboot
+
+    ./innovusion_lidar_util 192.168.0.131 soft_reboot
+
+    ./innovusion_lidar_util 192.168.0.132 soft_reboot
+
+7. (IP 변경 확인) ./innovusion_lidar_util <lidar IP> get_network
+
+    ./innovusion_lidar_util 192.168.1.201 get_network
+
+    ./innovusion_lidar_util 192.168.2.201 get_network
+
+8. 홈페이지 접속
+
+    192.168.1.201:8675
+
+    192.168.2.201:8675
