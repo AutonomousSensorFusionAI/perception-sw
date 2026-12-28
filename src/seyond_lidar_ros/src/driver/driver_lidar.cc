@@ -29,8 +29,15 @@ USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "driver_lidar.h"
 
+#include <arpa/inet.h>
 #include <assert.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
+#include <cerrno>
 #include <thread>
 #include <utility>
 
@@ -41,6 +48,46 @@ USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 constexpr uint64_t KBUF_SIZE = 1024 * 1024 * 10;
 constexpr double us_in_second_c = 1000000.0;
 constexpr double ten_us_in_second_c = 100000.0;
+
+namespace {
+// No data for this long -> the connection is considered lost (lidar sends ~10 frames/s).
+constexpr auto kNoDataTimeout = std::chrono::seconds(3);
+// After (re)connecting, give the lidar this long to start streaming before trying again.
+constexpr auto kReconnectGrace = std::chrono::seconds(10);
+constexpr auto kMonitorPeriod = std::chrono::milliseconds(500);
+constexpr auto kAliveLogPeriod = std::chrono::seconds(10);
+constexpr int kLidarProbeTimeoutMs = 1000;
+
+// True if a TCP connection to ip:port opens within timeout_ms.
+// Used to wait until a rebooting lidar's command server is up before reconnecting.
+bool is_tcp_port_open(const std::string &ip, int32_t port, int timeout_ms) {
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(static_cast<uint16_t>(port));
+  if (inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1) {
+    return false;
+  }
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) {
+    return false;
+  }
+  fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+
+  bool open = false;
+  if (connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0) {
+    open = true;
+  } else if (errno == EINPROGRESS) {
+    pollfd pfd{fd, POLLOUT, 0};
+    if (poll(&pfd, 1, timeout_ms) == 1) {
+      int err = 0;
+      socklen_t len = sizeof(err);
+      open = (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0);
+    }
+  }
+  close(fd);
+  return open;
+}
+}  // namespace
 
 namespace seyond {
 
@@ -225,17 +272,48 @@ void DriverLidar::start_lidar() {
 }
 
 void DriverLidar::stop_lidar() {
+  // Stop the monitor thread first: it may be in the middle of reconnecting and using lidar_handle_.
+  {
+    std::lock_guard<std::mutex> lock(running_mutex_);
+    is_running_ = false;
+  }
+  running_cv_.notify_all();
+  if (check_datacallback_thread_.joinable()) {
+    check_datacallback_thread_.join();
+  }
   if (lidar_handle_ > 0) {
     (void)inno_lidar_stop(lidar_handle_);
     (void)inno_lidar_close(lidar_handle_);
   }
   current_frame_id_ = -1;
   lidar_handle_ = -1;
-  is_running_ = false;
-  running_cv_.notify_all();
-  if (check_datacallback_thread_.joinable()) {
-    check_datacallback_thread_.join();
+}
+
+// Re-create the SDK connection from inside the monitor thread.
+// A new connection makes the SDK send "udp_ports_ip" to the lidar again; a rebooted lidar has forgotten it
+// and stays silent (destination 0.0.0.0) until told where to send.
+// Do NOT call stop_lidar()/start_lidar() here: stop_lidar() joins the monitor thread, i.e. itself.
+bool DriverLidar::reconnect_lidar() {
+  if (lidar_handle_ > 0) {
+    (void)inno_lidar_stop(lidar_handle_);
+    (void)inno_lidar_close(lidar_handle_);
   }
+  lidar_handle_ = -1;
+  current_frame_id_ = -1;
+  pcl_pc_ptr->clear();  // drop the partial frame left over from the old connection
+  fatal_error_ = false;
+  is_receive_data_ = false;
+
+  if (!setup_lidar()) {
+    inno_log_error("%s, reconnect: setup_lidar failed", param_.lidar_name.c_str());
+    return false;
+  }
+  if (inno_lidar_start(lidar_handle_) != 0) {
+    inno_log_error("%s, reconnect: inno_lidar_start failed", param_.lidar_name.c_str());
+    return false;
+  }
+  inno_log_info("%s, reconnected, waiting for data", param_.lidar_name.c_str());
+  return true;
 }
 
 bool DriverLidar::setup_lidar() {
@@ -589,41 +667,54 @@ void DriverLidar::input_parameter_check() {
 }
 
 void DriverLidar::start_check_datacallback_thread() {
-  check_datacallback_thread_ = std::thread([&]() {
+  check_datacallback_thread_ = std::thread([this]() {
+    // sleep for `duration`, but wake up immediately when stop_lidar() is called
+    auto wait_while_running = [this](std::chrono::milliseconds duration) {
+      std::unique_lock<std::mutex> lock(running_mutex_);
+      running_cv_.wait_for(lock, duration, [this] { return !is_running_; });
+    };
+
     // connect to lidar
     int32_t start_val = -1;
     do {
       start_val = inno_lidar_start(lidar_handle_);
       if (start_val != 0) {
         inno_log_error("%s, inno_lidar_start failed!", param_.lidar_name.c_str());
-        {
-          std::unique_lock<std::mutex> lock(running_mutex_);
-          running_cv_.wait_for(lock, std::chrono::seconds(10));
-        }
+        wait_while_running(std::chrono::seconds(10));
       }
     } while (start_val != 0 && param_.continue_live && is_running_);
 
-    // check if the lidar is alive
+    // check if the lidar is alive; with continue_live, reconnect when data stops (e.g. lidar power cycle)
+    auto now = std::chrono::steady_clock::now();
+    auto data_deadline = now + kReconnectGrace;
+    auto last_alive_log = now;
+    bool data_lost = false;
     while (is_running_) {
-      if (is_receive_data_.load()) {
-        is_receive_data_ = false;
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+      now = std::chrono::steady_clock::now();
+      if (is_receive_data_.exchange(false)) {
+        data_deadline = now + kNoDataTimeout;
+        if (data_lost) {
+          data_lost = false;
+          inno_log_info("%s, data recovered", param_.lidar_name.c_str());
+        }
+        if (now - last_alive_log >= kAliveLogPeriod) {
+          last_alive_log = now;
+          inno_log_info("%s is alive", param_.lidar_name.c_str());
+        }
+      } else if (now >= data_deadline) {
+        if (!data_lost) {
+          data_lost = true;
+          inno_log_warning("%s, no data from lidar%s", param_.lidar_name.c_str(),
+                           param_.continue_live ? ", will reconnect when it responds" : " (continue_live is off)");
+        }
+        // Reconnect only once the lidar answers again; while it is off/booting just keep checking.
+        if (param_.continue_live && is_tcp_port_open(param_.lidar_ip, param_.port, kLidarProbeTimeoutMs)) {
+          inno_log_warning("%s, lidar is reachable, reconnecting...", param_.lidar_name.c_str());
+          reconnect_lidar();
+          data_deadline = std::chrono::steady_clock::now() + kReconnectGrace;
+        }
       }
-      if (is_receive_data_.load()) {
-        is_receive_data_ = false;
-        inno_log_info("%s is alive", param_.lidar_name.c_str());
-      }
-      // fatal error, reconnect
-      if (fatal_error_ && param_.continue_live) {
-        fatal_error_ = false;
-        stop_lidar();
-        start_lidar();
-        break;
-      }
-      {
-        std::unique_lock<std::mutex> lock(running_mutex_);
-        running_cv_.wait_for(lock, std::chrono::seconds(10));
-      }
+      wait_while_running(kMonitorPeriod);
     }
     inno_log_info("%s is stopped", param_.lidar_name.c_str());
   });

@@ -153,7 +153,7 @@ class ROSAdapter {
     sensor_msgs::msg::PointCloud2 ros_msg;
     pcl::toROSMsg(frame, ros_msg);
     ros_msg.header.frame_id = lidar_config_.frame_id;
-    ros_msg.header.stamp = node_ptr_->now();
+    ros_msg.header.stamp = node_ptr_->now() - rclcpp::Duration::from_seconds(0.03);
     // int64_t ts_ns = timestamp * 1000;
     // ros_msg.header.stamp.sec = ts_ns / 1000000000;
     // ros_msg.header.stamp.nanosec = ts_ns % 1000000000;

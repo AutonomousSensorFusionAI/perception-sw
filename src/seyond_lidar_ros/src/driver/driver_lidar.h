@@ -155,6 +155,7 @@ class DriverLidar {
   int32_t pcap_playback_process();
   int32_t set_config_name_value();
   void start_check_datacallback_thread();
+  bool reconnect_lidar();
   void data_packet_parse(const InnoDataPacket *pkt);
   template <typename PointType>
   void point_xyz_data_parse(bool is_use_refl, uint32_t point_num, PointType point_ptr);
@@ -172,7 +173,7 @@ class DriverLidar {
   static std::function<void(int32_t, const char*, const char*)> ros_log_cb_s_;
 
   // status
-  bool is_running_{false};
+  std::atomic_bool is_running_{false};
   std::thread check_datacallback_thread_;
   std::condition_variable running_cv_;
   std::mutex running_mutex_;
