@@ -9,8 +9,8 @@ import os
 
 
 def generate_launch_description():
-    rviz_config=get_package_share_directory('seyond')+'/rviz/rviz2.rviz'
-    yaml_config=get_package_share_directory('seyond')+'/config.yaml'
+    # rviz_config=get_package_share_directory('seyond')+'/rviz/rviz2.rviz'
+    yaml_config=get_package_share_directory('seyond')+'/config_calib.yaml'
 
     return LaunchDescription(
         [
@@ -27,10 +27,11 @@ def generate_launch_description():
             Node(
                 package="seyond",
                 executable="seyond_node",
+                name="seyond_calib",
                 parameters=[
                     {'config_path': LaunchConfiguration('config_path')},
                 ],
             ),
-            Node(namespace='rviz2', package='rviz2', executable='rviz2', arguments=['-d',rviz_config])
+            # Node(namespace='rviz2', package='rviz2', executable='rviz2', arguments=['-d',rviz_config])
         ]
     )

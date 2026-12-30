@@ -33,11 +33,11 @@ lidars:
       coordinate_mode: 3                              #Coordinate mode, x/y/z, 0:up/right/forward 3:forward/left/up
 
       transform_enable: true                         #Transform enable
-      x: 0.0                                          #X     unit: m
-      y: 0.0                                          #Y     unit: m
-      z: 0.0                                          #Z     unit: m
-      pitch: 0.0                                      #Pitch unit: rad (-2pi, 2pi)
-      yaw: 0.0                                        #Yaw   unit: rad (-2pi, 2pi)
-      roll: 0.0                                       #Roll  unit: rad (-2pi, 2pi)
+      x: 3.57                                          #X     unit: m
+      y: 0.78                                          #Y     unit: m
+      z: 0.27                                          #Z     unit: m
+      pitch: 0                                      #Pitch unit: rad (-2pi, 2pi)
+      yaw: 0.488                                        #Yaw   unit: rad (-2pi, 2pi)
+      roll: 0                                       #Roll  unit: rad (-2pi, 2pi)    
 
       transform_matrix: ''                            #Transformation matrix string

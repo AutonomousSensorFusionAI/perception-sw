@@ -27,6 +27,8 @@ ros2 launch seyond start_with_config_fl.py
 
 ros2 launch seyond start_with_config_fr.py
 
+ros2 launch seyond start_with_config_calib.py
+
 
 
 
